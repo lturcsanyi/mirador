@@ -1613,7 +1613,10 @@ export function startServer(services: HostServices) {
       case "terminals.attach":
         return terminals.attach(socket, message.conversationId);
       case "terminal.open":
-        return reply({ type: "terminal.opened", requestId: message.requestId, ...terminals.open(message.conversationId, message.columns, message.rows, message.split) });
+        return conversations
+          .workingCopyReady(message.conversationId)
+          .then(() => reply({ type: "terminal.opened", requestId: message.requestId, ...terminals.open(message.conversationId, message.columns, message.rows, message.split) }))
+          .catch((error) => reply({ type: "error", ...failure(error) }));
       case "terminal.open-login": {
         const program = conversations.loginProgram(message.conversationId, pageOnHost(socket.data));
         const { exited, ...opened } = terminals.openProgram(message.conversationId, message.columns, message.rows, program);

@@ -392,6 +392,7 @@ export class ConversationService {
   private readonly asyncTasks = new AsyncTasks();
   private readonly checkpoints: Checkpoints;
   private readonly worktrees: Worktrees;
+  private readonly worktreesBeingMade = new Map<string, Promise<void>>();
   readonly changes: Changes;
   /** While the host stops or restarts, messages wait in the queue for the next host, and turns it ends are not the agent's failures. */
   private stopping = false;
@@ -2228,10 +2229,21 @@ export class ConversationService {
 
   /** A worktree conversation opens once its worktree is a real checkout, making again one a kill left half-made. */
   private async openAfterItsWorktree(conversationId: string, open: () => Promise<string>) {
-    const { worktree } = this.get(conversationId);
-    if (!worktree) return open();
-    if (!(await this.worktrees.isMade(worktree))) await this.prepareWorktree(conversationId, worktree);
+    await this.workingCopyReady(conversationId);
     return open();
+  }
+
+  /** Once the conversation's folder is there: a worktree conversation's is made, or waited for while its agent starts. */
+  workingCopyReady(conversationId: string): Promise<void> {
+    const worktree = this.store.findConversation(conversationId)?.worktree;
+    if (!worktree) return Promise.resolve();
+    const making = this.worktreesBeingMade.get(conversationId);
+    if (making) return making;
+    const made = (async () => {
+      if (!(await this.worktrees.isMade(worktree))) await this.prepareWorktree(conversationId, worktree);
+    })().finally(() => this.worktreesBeingMade.delete(conversationId));
+    this.worktreesBeingMade.set(conversationId, made);
+    return made;
   }
 
   /** Before the agent of a worktree conversation first starts, the worktree is made and set up; a turn waiting for that is starting meanwhile. */

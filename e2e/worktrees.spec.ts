@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { addWorkspace, addWorkspaceFromSidebar, callCanvasTool, checkedOutText, chooseInWorkspaceMenu, createProfile, lastAgentMessage, removeWorkspace as removeWorkspaceCard, sendMessage, signIn, waitForTurnToEnd, workspaceCard } from "./helpers.ts";
 import { scratchPath, TestHost, writeBunProgram } from "./test-host.ts";
@@ -280,6 +280,28 @@ test("one conversation starts in the other place, a clean worktree goes without 
     await expect(refusal).toBeVisible();
     await expect(workspaceCard(page, notARepository).locator("li")).toHaveCount(0);
   });
+});
+
+test("a terminal opened before its conversation's worktree is there waits for it, and opens in it", async ({ page }) => {
+  await signIn(page, host);
+  await startNewConversation(page, host.projectDir);
+  const folder = await agentFolder(page);
+  const root = gitIn(folder, "rev-parse", "--show-toplevel");
+  git("worktree", "remove", "--force", root);
+  expect(existsSync(folder)).toBe(false);
+
+  await page.getByRole("button", { name: "Show terminal" }).click();
+  await expect(page.locator(".terminal-pane .xterm")).toBeVisible();
+  await expect(page.getByText(/so a terminal can't open in it/)).toHaveCount(0);
+  expect(existsSync(folder), "opening the terminal made the worktree again").toBe(true);
+  await page.locator(".terminal-pane .xterm").click();
+  await page.keyboard.type("pwd");
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".terminal-pane .xterm-rows")).toContainText(basename(root));
+
+  await page.getByRole("button", { name: "Hide terminal" }).click();
+  await deleteSelectedConversation(page);
+  await expect.poll(() => existsSync(root)).toBe(false);
 });
 
 test("deleting a workspace's older conversations together asks once before their worktrees' uncommitted files go", async ({ page }) => {
